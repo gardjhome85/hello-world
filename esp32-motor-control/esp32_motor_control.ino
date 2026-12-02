@@ -43,7 +43,7 @@ const int PIN_ENABLE = 25; // tied to R_EN + L_EN on the IBT-2
 
 // PWM properties
 const int PWM_FREQ_HZ = 20000; // 20 kHz -- above audible range
-const int PWM_RESOLUTION_BITS = 8; // duty cycle 0-255
+const int PWM_RESOLUTION_BITS = 9; // duty cycle 0-255
 
 // If no command arrives within this many milliseconds while the motor
 // is running, the motor is stopped automatically (fail-safe).
@@ -63,7 +63,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ESP32 Motor Control</title>
+<title>ESP32 XXX</title>
 <style>
   :root {
     color-scheme: dark;
@@ -86,19 +86,19 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     justify-content: center;
     padding: 24px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   }
-  .card {
+  .card {>
     width: 100%;
     max-width: 400px;
     display: flex;
     flex-direction: column;
     align-items: center;
     background: rgba(18, 20, 24, 0.62);
-    backdrop-filter: blur(14px) saturate(140%);
-    -webkit-backdrop-filter: blur(14px) saturate(140%);
+    backdrop-filter: blur(1px) saturate(0%);
+    -webkit-backdrop-filter: blur(1px) saturate(0%);
     border: 1px solid rgba(255, 255, 255, 0.08);
     border-radius: 20px;
     padding: 24px 20px;
-    box-shadow: 0 8px 30px rgba(0, 0, 0, 0.35);
+    box-shadow: 0 2px 30px rgba(0, 0, 0, 0.35);
     color: var(--fg);
   }
   h1 { font-size: 1.1rem; font-weight: 600; color: var(--muted); margin: 0 0 24px; letter-spacing: .02em; }
@@ -214,7 +214,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
 </head>
 <body>
   <div class="card">
-    <h1>ESP32 MOTOR CONTROL</h1>
+    <h1>ESP32 XXX</h1>
     <div id="status">stopped</div>
 
     <div class="dpad">
@@ -330,7 +330,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   // ---------------------------------------------------------------
   // Preset speed buttons (saved on this device via localStorage)
   // ---------------------------------------------------------------
-  const DEFAULT_PRESETS = [25, 50, 75, 100];
+  const DEFAULT_PRESETS = [40, 45, 55, 60];
   const presetButtons = Array.from(document.querySelectorAll('.preset'));
   const presetsEl = document.getElementById('presets');
   const editPresetsBtn = document.getElementById('editPresetsBtn');
@@ -569,10 +569,14 @@ void setup() {
   Serial.begin(115200);
   driverInit();
 
-  WiFi.mode(WIFI_AP);
-  WiFi.softAP(AP_SSID, AP_PASSWORD);
-  Serial.print("Access point started. Connect to WiFi \"");
-  Serial.print(AP_SSID);
+  WiFi.mode(WIFI_STA);
+WiFi.begin("basement2.5G", "Jgardn3r6095");
+while (WiFi.status() != WL_CONNECTED) {
+  delay(500);
+  Serial.print(".");
+}
+Serial.print("Connected. IP address: ");
+Serial.println(WiFi.localIP());
   Serial.println("\" and open http://192.168.4.1/");
 
   server.on("/", handleRoot);
