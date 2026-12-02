@@ -15,8 +15,32 @@ different wireless transport:
 
 Both give you: tap **FORWARD** / **REVERSE** to start moving in that
 direction — the motor keeps running with no need to hold the button
-down — a **STOP** button, and a speed slider (0-100%). The motor stops
-automatically if the connection drops or the page is closed/backgrounded.
+down — a **STOP** button, a speed slider (0-100%), 4 editable preset
+speed buttons, and a customizable background (solid color or your own
+photo). The motor stops automatically if the connection drops or the
+page is closed/backgrounded.
+
+### Preset speed buttons
+
+Tap one of the 4 preset buttons (default 25/50/75/100%) to jump the
+speed slider straight to that value — if the motor is already running,
+the new speed is sent immediately. Tap **✎ Edit presets**, then tap any
+preset to type in a new value (0-100); tap **Done** to finish editing.
+Your presets are saved in the browser's local storage, so they persist
+across page reloads on that device (per browser/device — they aren't
+synced anywhere).
+
+### Background: color or your own photo
+
+The controls sit on a frosted glass card so they stay readable over
+anything behind them. Pick one of the 5 color swatches or use the
+color well for any custom solid color, or tap **Choose image…** to use
+a photo from your phone or computer instead — it's automatically
+resized and compressed in the browser (max 1600px, JPEG) before being
+saved, so even a large photo stays reasonably small. Tap **Clear
+image** to go back to the solid color. Both are saved in local
+storage, so they persist across reloads on that device (per
+browser/device, not synced to other devices or to the ESP32 itself).
 
 ## Parts list
 
