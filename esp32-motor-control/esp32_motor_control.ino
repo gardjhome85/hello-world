@@ -27,6 +27,17 @@
 #include <WiFi.h>
 #include <WebServer.h>
 
+// Home WiFi credentials live in secrets.h, which is NOT committed to git
+// (see .gitignore). Copy secrets.example.h to secrets.h and fill it in.
+// If secrets.h is missing, the sketch just runs as a hotspot.
+#if __has_include("secrets.h")
+#include "secrets.h"
+#endif
+#ifndef STA_SSID
+#define STA_SSID ""
+#define STA_PASSWORD ""
+#endif
+
 // ---------------------------------------------------------------------
 // Configuration
 // ---------------------------------------------------------------------
@@ -36,6 +47,9 @@
 const char *AP_SSID = "ESP32-Motor";
 const char *AP_PASSWORD = "motor1234";
 
+// How long to try joining home WiFi before falling back to the hotspot.
+const unsigned long STA_CONNECT_TIMEOUT_MS = 15000;
+
 // Motor driver pins (IBT-2 / BTS7960)
 const int PIN_RPWM = 27;   // forward PWM
 const int PIN_LPWM = 26;   // reverse PWM
@@ -43,7 +57,7 @@ const int PIN_ENABLE = 25; // tied to R_EN + L_EN on the IBT-2
 
 // PWM properties
 const int PWM_FREQ_HZ = 20000; // 20 kHz -- above audible range
-const int PWM_RESOLUTION_BITS = 9; // duty cycle 0-255
+const int PWM_RESOLUTION_BITS = 8; // duty cycle 0-255
 
 // If no command arrives within this many milliseconds while the motor
 // is running, the motor is stopped automatically (fail-safe).
@@ -63,7 +77,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>ESP32 XXX</title>
+<title>ESP32 Motor Control</title>
 <style>
   :root {
     color-scheme: dark;
@@ -86,7 +100,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     justify-content: center;
     padding: 24px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   }
-  .card {>
+  .card {
     width: 100%;
     max-width: 400px;
     display: flex;
@@ -214,7 +228,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
 </head>
 <body>
   <div class="card">
-    <h1>ESP32 XXX</h1>
+    <h1>ESP32 Motor Control</h1>
     <div id="status">stopped</div>
 
     <div class="dpad">
@@ -272,7 +286,12 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   async function send(path) {
     try {
       await fetch(path, { cache: 'no-store' });
-      statusEl.classList.remove('warn');
+      if (statusEl.classList.contains('warn')) {
+        statusEl.classList.remove('warn');
+        statusEl.textContent = activeDir
+          ? (activeDir === 'fwd' ? 'forward' : 'reverse') + ' @ ' + speedInput.value + '%'
+          : 'stopped';
+      }
     } catch (e) {
       statusEl.textContent = 'connection lost';
       statusEl.classList.add('warn');
@@ -564,20 +583,55 @@ void handleNotFound() {
 }
 
 // ---------------------------------------------------------------------
+// WiFi: join home WiFi if secrets.h provides credentials, otherwise (or
+// if that fails) create the ESP32's own hotspot.
+// ---------------------------------------------------------------------
+
+void startHotspot() {
+  WiFi.mode(WIFI_AP);
+  WiFi.softAP(AP_SSID, AP_PASSWORD);
+  Serial.print("Hotspot started. Connect to WiFi \"");
+  Serial.print(AP_SSID);
+  Serial.print("\" and open http://");
+  Serial.print(WiFi.softAPIP());
+  Serial.println("/");
+}
+
+void startWiFi() {
+  if (strlen(STA_SSID) == 0) {
+    startHotspot();
+    return;
+  }
+
+  WiFi.mode(WIFI_STA);
+  WiFi.begin(STA_SSID, STA_PASSWORD);
+  Serial.print("Connecting to ");
+  Serial.print(STA_SSID);
+  unsigned long start = millis();
+  while (WiFi.status() != WL_CONNECTED && millis() - start < STA_CONNECT_TIMEOUT_MS) {
+    delay(500);
+    Serial.print(".");
+  }
+  Serial.println();
+
+  if (WiFi.status() == WL_CONNECTED) {
+    Serial.print("Connected. Open http://");
+    Serial.print(WiFi.localIP());
+    Serial.println("/");
+  } else {
+    Serial.println("Could not join home WiFi -- falling back to hotspot.");
+    WiFi.disconnect(true);
+    startHotspot();
+  }
+}
+
+// ---------------------------------------------------------------------
 
 void setup() {
   Serial.begin(115200);
   driverInit();
 
-  WiFi.mode(WIFI_STA);
-WiFi.begin("basement2.5G", "Jgardn3r6095");
-while (WiFi.status() != WL_CONNECTED) {
-  delay(500);
-  Serial.print(".");
-}
-Serial.print("Connected. IP address: ");
-Serial.println(WiFi.localIP());
-  Serial.println("\" and open http://192.168.4.1/");
+  startWiFi();
 
   server.on("/", handleRoot);
   server.on("/forward", handleForward);

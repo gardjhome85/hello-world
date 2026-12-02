@@ -200,19 +200,16 @@ Scheme → Huge APP** in the IDE).
 ## Switching the WiFi version to your home WiFi instead of a hotspot
 
 If you'd rather have the ESP32 join your existing WiFi network (so you
-can control it from any device already on that network) instead of
-creating its own hotspot, replace the `setup()` WiFi block with:
+can control it from any device already on that network), copy
+`secrets.example.h` to `secrets.h` in the same folder and fill in your
+network name and password:
 
 ```cpp
-WiFi.mode(WIFI_STA);
-WiFi.begin("YOUR_WIFI_SSID", "YOUR_WIFI_PASSWORD");
-while (WiFi.status() != WL_CONNECTED) {
-  delay(500);
-  Serial.print(".");
-}
-Serial.print("Connected. IP address: ");
-Serial.println(WiFi.localIP());
+#define STA_SSID "YOUR_WIFI_SSID"
+#define STA_PASSWORD "YOUR_WIFI_PASSWORD"
 ```
 
-Then open the printed IP address in your browser instead of
-`192.168.4.1`.
+`secrets.h` is listed in `.gitignore`, so your password stays off GitHub.
+On boot the ESP32 tries your WiFi for 15 seconds; if it can't connect
+(or `secrets.h` is missing) it falls back to its own `ESP32-Motor`
+hotspot. The Serial Monitor (115200 baud) prints which address to open.
