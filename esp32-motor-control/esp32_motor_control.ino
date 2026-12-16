@@ -19,9 +19,9 @@
  *   12V supply -  -> IBT-2 B-
  *   Motor         -> IBT-2 M+ / M-
  *
- * Safety: the motor is stopped automatically if no command is received
- * from the browser for more than COMMAND_TIMEOUT_MS (e.g. the phone
- * walks out of WiFi range, the tab is closed, etc).
+ * Note: there is no automatic stop. Once started, the motor keeps running
+ * at its last commanded speed until STOP is pressed (or power is cut),
+ * even if the browser disconnects or the page is closed.
  */
 
 #include <WiFi.h>
@@ -59,17 +59,12 @@ const int PIN_ENABLE = 25; // tied to R_EN + L_EN on the IBT-2
 const int PWM_FREQ_HZ = 20000; // 20 kHz -- above audible range
 const int PWM_RESOLUTION_BITS = 8; // duty cycle 0-255
 
-// If no command arrives within this many milliseconds while the motor
-// is running, the motor is stopped automatically (fail-safe).
-const unsigned long COMMAND_TIMEOUT_MS = 800;
-
 // ---------------------------------------------------------------------
 
 WebServer server(80);
 
 int currentSpeed = 0;      // 0-255
 int currentDirection = 0;  // -1 = reverse, 0 = stopped, 1 = forward
-unsigned long lastCommandMs = 0;
 
 const char INDEX_HTML[] PROGMEM = R"HTML(
 <!DOCTYPE html>
@@ -318,9 +313,8 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     statusEl.textContent = (dir === 'fwd' ? 'forward' : 'reverse') + ' @ ' + speedInput.value + '%';
     send(path + '?speed=' + pct255());
     clearInterval(heartbeat);
-    // Keep re-sending the command on a timer in the background. This both
-    // updates speed live as the slider moves and acts as a heartbeat so the
-    // ESP32 auto-stops the motor if the page loses its connection.
+    // Keep re-sending the command on a timer in the background so the
+    // speed updates live as the slider moves.
     heartbeat = setInterval(() => {
       if (activeDir === dir) send(path + '?speed=' + pct255());
     }, 250);
@@ -337,14 +331,6 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   fwdBtn.addEventListener('click', () => startDirection('fwd', fwdBtn));
   revBtn.addEventListener('click', () => startDirection('rev', revBtn));
   stopBtn.addEventListener('click', stopDirection);
-
-  // Safety: since the motor now keeps running after a single tap, stop it
-  // if the page is hidden/backgrounded or closed so it can't run away
-  // unattended (the 250ms heartbeat above also stops it if WiFi drops).
-  document.addEventListener('visibilitychange', () => {
-    if (document.hidden) stopDirection();
-  });
-  window.addEventListener('pagehide', () => stopDirection());
 
   // ---------------------------------------------------------------
   // Preset speed buttons (saved on this device via localStorage)
@@ -383,7 +369,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     speedInput.value = presets[i];
     speedVal.textContent = presets[i];
     // If the motor is already running, push the new speed immediately
-    // instead of waiting for the next heartbeat tick.
+    // instead of waiting for the next timer tick.
     if (activeDir) {
       const path = activeDir === 'fwd' ? '/forward' : '/reverse';
       statusEl.textContent = (activeDir === 'fwd' ? 'forward' : 'reverse') + ' @ ' + presets[i] + '%';
@@ -560,7 +546,6 @@ void handleForward() {
   int speed = currentSpeed;
   if (server.hasArg("speed")) speed = server.arg("speed").toInt();
   motorForward(speed);
-  lastCommandMs = millis();
   server.send(200, "text/plain", "OK");
 }
 
@@ -568,13 +553,11 @@ void handleReverse() {
   int speed = currentSpeed;
   if (server.hasArg("speed")) speed = server.arg("speed").toInt();
   motorReverse(speed);
-  lastCommandMs = millis();
   server.send(200, "text/plain", "OK");
 }
 
 void handleStop() {
   motorStop();
-  lastCommandMs = millis();
   server.send(200, "text/plain", "OK");
 }
 
@@ -639,17 +622,8 @@ void setup() {
   server.on("/stop", handleStop);
   server.onNotFound(handleNotFound);
   server.begin();
-
-  lastCommandMs = millis();
 }
 
 void loop() {
   server.handleClient();
-
-  // Fail-safe: stop the motor if the browser stops sending commands
-  // (out of range, page closed, WiFi hiccup, etc).
-  if (currentDirection != 0 && (millis() - lastCommandMs > COMMAND_TIMEOUT_MS)) {
-    motorStop();
-    Serial.println("Command timeout -- motor stopped for safety.");
-  }
 }
