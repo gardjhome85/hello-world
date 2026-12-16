@@ -3,5 +3,5 @@ esp32-motor-control/secrets.h
 // secrets.h is listed in .gitignore so your password never gets committed.
 // Leave STA_SSID empty ("") to always use the ESP32's own hotspot.
 #pragma once
-#define STA_SSID "2.4z"
-#define STA_PASSWORD "Jgardn3r6095"
+#define STA_SSID ""
+#define STA_PASSWORD ""
