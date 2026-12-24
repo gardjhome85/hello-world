@@ -57,7 +57,7 @@ const int PIN_ENABLE = 25; // tied to R_EN + L_EN on the IBT-2
 
 // PWM properties
 const int PWM_FREQ_HZ = 20000; // 20 kHz -- above audible range
-const int PWM_RESOLUTION_BITS = 8; // duty cycle 0-255
+const int PWM_RESOLUTION_BITS = 9; // duty cycle 0-255
 
 // ---------------------------------------------------------------------
 
@@ -102,9 +102,9 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     flex-direction: column;
     align-items: center;
     background: rgba(18, 20, 24, 0.62);
-    backdrop-filter: blur(1px) saturate(0%);
-    -webkit-backdrop-filter: blur(1px) saturate(0%);
-    border: 1px solid rgba(255, 255, 255, 0.08);
+    backdrop-filter: blur(0px) saturate(0%);
+    -webkit-backdrop-filter: blur(0px) saturate(0%);
+    border: 0px solid rgba(255, 255, 255, 0.08);
     border-radius: 20px;
     padding: 24px 20px;
     box-shadow: 0 2px 30px rgba(0, 0, 0, 0.35);
@@ -223,7 +223,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
 </head>
 <body>
   <div class="card">
-    <h1>ESP32 Motor Control</h1>
+    <h1>xxx</h1>
     <div id="status">stopped</div>
 
     <div class="dpad">
@@ -248,12 +248,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     <div class="panel">
       <label>Background</label>
       <div class="swatches" id="swatches">
-        <button class="swatch" data-color="#14171c" style="background:#14171c" aria-label="Slate"></button>
-        <button class="swatch" data-color="#0f172a" style="background:#0f172a" aria-label="Navy"></button>
-        <button class="swatch" data-color="#1b2e1f" style="background:#1b2e1f" aria-label="Forest"></button>
-        <button class="swatch" data-color="#3a1414" style="background:#3a1414" aria-label="Maroon"></button>
-        <button class="swatch" data-color="#f4f4f5" style="background:#f4f4f5" aria-label="Light"></button>
-      </div>
+        
       <div class="bg-row">
         <input type="color" id="bgPicker" value="#14171c">
         <label class="file-btn" for="bgImageInput">Choose image&hellip;</label>
