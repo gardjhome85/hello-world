@@ -7,12 +7,15 @@
  * No app install is required -- just connect a phone or laptop to the
  * ESP32's WiFi network and open the page in a browser.
  *
- * Hardware: any ESP32 dev board + IBT-2 / BTS7960 motor driver module.
+ * Hardware: an ESP32 or ESP32-S3 dev board + IBT-2 / BTS7960 motor
+ * driver module. The motor pins are picked automatically based on the
+ * board selected in the Arduino IDE (the ESP32-S3 has no GPIO 25-27).
  *
  * Wiring (see README.md for full details and a wiring diagram):
- *   ESP32 GPIO27  -> IBT-2 RPWM
- *   ESP32 GPIO26  -> IBT-2 LPWM
- *   ESP32 GPIO25  -> IBT-2 R_EN + L_EN (tied together)
+ *                  ESP32     ESP32-S3
+ *   IBT-2 RPWM     GPIO27    GPIO4
+ *   IBT-2 LPWM     GPIO26    GPIO5
+ *   IBT-2 R_EN+L_EN GPIO25   GPIO6   (R_EN and L_EN tied together)
  *   ESP32 3V3     -> IBT-2 VCC
  *   ESP32 GND     -> IBT-2 GND  -> 12V supply GND (common ground!)
  *   12V supply +  -> IBT-2 B+
@@ -50,10 +53,20 @@ const char *AP_PASSWORD = "motor1234";
 // How long to try joining home WiFi before falling back to the hotspot.
 const unsigned long STA_CONNECT_TIMEOUT_MS = 15000;
 
-// Motor driver pins (IBT-2 / BTS7960)
+// Motor driver pins (IBT-2 / BTS7960), chosen for the board you compile for.
+#if CONFIG_IDF_TARGET_ESP32S3
+// ESP32-S3: GPIO 25-27 don't exist, and 26-37 are wired to flash/PSRAM on
+// most S3 modules. GPIO 4/5/6 are free, general-purpose pins on the
+// ESP32-S3-DevKitC-1 and most S3 boards (not strapping or USB pins).
+const int PIN_RPWM = 4;    // forward PWM
+const int PIN_LPWM = 5;    // reverse PWM
+const int PIN_ENABLE = 6;  // tied to R_EN + L_EN on the IBT-2
+#else
+// Original ESP32 (ESP32-DevKitC, WROOM-32, etc.)
 const int PIN_RPWM = 27;   // forward PWM
 const int PIN_LPWM = 26;   // reverse PWM
 const int PIN_ENABLE = 25; // tied to R_EN + L_EN on the IBT-2
+#endif
 
 // PWM properties
 const int PWM_FREQ_HZ = 20000; // 20 kHz -- above audible range
