@@ -38,9 +38,7 @@ browser/device, not synced to other devices or to the ESP32 itself).
 
 ## Parts list
 
-- ESP32 dev board (ESP32-DevKitC, WROOM-32, etc.) **or** an ESP32-S3
-  board (ESP32-S3-DevKitC-1, etc.). The same sketch works on both; it
-  picks the right pins for the board you select in the Arduino IDE.
+- ESP32 dev board (any variant — ESP32-DevKitC, WROOM-32, etc.)
 - IBT-2 module (BTS7960-based 43A H-bridge driver) — this is what "BT-2"
   usually refers to
 - 12V DC motor
@@ -50,17 +48,11 @@ browser/device, not synced to other devices or to the ESP32 itself).
 
 ## Wiring
 
-| IBT-2 pin         | ESP32         | ESP32-S3      |
-|-------------------|---------------|---------------|
-| RPWM              | GPIO 27       | GPIO 4        |
-| LPWM              | GPIO 26       | GPIO 5        |
-| R_EN + L_EN (tied)| GPIO 25       | GPIO 6        |
-
-The ESP32-S3 has no GPIO 25–27, so it uses GPIO 4/5/6 instead. The rest
-of the wiring is the same for both boards:
-
 | IBT-2 pin        | Connects to                                  |
 |-------------------|-----------------------------------------------|
+| RPWM              | ESP32 GPIO 27                                 |
+| LPWM              | ESP32 GPIO 26                                 |
+| R_EN + L_EN (tied)| ESP32 GPIO 25                                 |
 | VCC               | ESP32 3V3                                     |
 | GND               | ESP32 GND **and** 12V supply GND (common ground) |
 | B+                | 12V supply +                                  |
@@ -71,9 +63,9 @@ of the wiring is the same for both boards:
                 +-------------------+
                 |       ESP32       |
                 |                   |
-                |  GPIO27 (RPWM) ---|-------> IBT-2 RPWM      (S3: GPIO4)
-                |  GPIO26 (LPWM) ---|-------> IBT-2 LPWM      (S3: GPIO5)
-                |  GPIO25 (EN)   ---|-------> IBT-2 R_EN + L_EN (S3: GPIO6)
+                |  GPIO27 (RPWM) ---|-------> IBT-2 RPWM
+                |  GPIO26 (LPWM) ---|-------> IBT-2 LPWM
+                |  GPIO25 (EN)   ---|-------> IBT-2 R_EN + L_EN
                 |  3V3           ---|-------> IBT-2 VCC
                 |  GND           ---|----+--> IBT-2 GND
                 +-------------------+    |
@@ -112,12 +104,7 @@ wiring.
      number (`ledcWrite(0, speed)` / `ledcWrite(1, speed)`) instead of
      the pin number.
 2. Open `esp32_motor_control.ino`.
-3. Select your board and port under **Tools**:
-   - Original ESP32: e.g. **ESP32 Dev Module**.
-   - ESP32-S3: e.g. **ESP32S3 Dev Module**. If you plug the USB cable
-     into the port labelled **USB** (not **UART/COM**), also set
-     **Tools → USB CDC On Boot → Enabled**, or nothing shows up in the
-     Serial Monitor (the motor still works either way).
+3. Select your ESP32 board and port under **Tools**.
 4. (Optional) change `AP_SSID` / `AP_PASSWORD` at the top of the sketch.
    The password must be at least 8 characters.
 5. Upload.
@@ -150,10 +137,6 @@ cp esp32_motor_control.ino build/esp32_motor_control/
 
 arduino-cli compile --fqbn esp32:esp32:esp32 build/esp32_motor_control
 ```
-
-For an ESP32-S3, use `--fqbn esp32:esp32:esp32s3` instead (add
-`--board-options CDCOnBoot=cdc` if you're using the board's native USB
-port).
 
 Add `--upload -p <port>` (e.g. `-p /dev/ttyUSB0` or `-p COM3`) to
 flash the board in the same step.
