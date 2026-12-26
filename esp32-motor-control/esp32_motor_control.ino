@@ -57,7 +57,7 @@ const int PIN_ENABLE = 25; // tied to R_EN + L_EN on the IBT-2
 
 // PWM properties
 const int PWM_FREQ_HZ = 20000; // 20 kHz -- above audible range
-const int PWM_RESOLUTION_BITS = 9; // duty cycle 0-255
+const int PWM_RESOLUTION_BITS = 8; // duty cycle 0-255 (must stay 8: the page sends speeds 0-255)
 
 // ---------------------------------------------------------------------
 
