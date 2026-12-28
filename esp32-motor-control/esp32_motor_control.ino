@@ -83,6 +83,8 @@ struct PatternStep {
   bool ramp;     // true = glide smoothly to pct over ms; false = jump and hold
 };
 
+// Tip: a DC vibration motor needs ~100 ms to change speed, so steps
+// shorter than that blur together.
 const PatternStep PAT_PULSE[] = {
   {60, 400, false}, {30, 400, false},
 };
@@ -92,17 +94,49 @@ const PatternStep PAT_WAVE[] = {
 const PatternStep PAT_HEARTBEAT[] = {
   {55, 120, false}, {30, 120, false}, {60, 140, false}, {30, 900, false},
 };
-const PatternStep PAT_STAIRS[] = {
-  {30, 1500, false}, {35, 1500, false}, {40, 1500, false}, {45, 1500, false},
-  {50, 1500, false}, {55, 1500, false}, {60, 2000, false}, {30, 1500, true},
+// Slow build with a long hold near the top, then a sudden drop to low
+// and a rest before it starts building again.
+const PatternStep PAT_EDGE[] = {
+  {45, 6000, true}, {55, 6000, true}, {60, 4000, true}, {60, 3000, false},
+  {30, 4000, false},
 };
+// Low teasing holds broken up by short surges to the top.
 const PatternStep PAT_TEASE[] = {
   {35, 3000, false}, {60, 600, true}, {35, 600, true}, {35, 2000, false},
   {60, 400, false}, {30, 3000, true},
 };
-const PatternStep PAT_RIPPLE[] = {
-  {50, 150, false}, {30, 150, false}, {50, 150, false}, {30, 150, false},
-  {60, 1200, false}, {30, 1500, true},
+// Pulses that get faster and faster, a hold at the top, then a slow
+// fade back down.
+const PatternStep PAT_CRESCENDO[] = {
+  {50, 800, false}, {30, 800, false}, {52, 600, false}, {30, 600, false},
+  {55, 400, false}, {32, 400, false}, {57, 250, false}, {35, 250, false},
+  {58, 150, false}, {38, 150, false}, {60, 150, false}, {40, 150, false},
+  {60, 2500, false}, {30, 4000, true},
+};
+// Long slow climb, a fast plunge, then two smaller hills.
+const PatternStep PAT_ROLLERCOASTER[] = {
+  {60, 8000, true}, {30, 900, true}, {45, 1500, true}, {32, 1000, true},
+  {50, 1500, true}, {30, 1200, true},
+};
+// Waves that get bigger each time, then start small again.
+const PatternStep PAT_TIDAL[] = {
+  {45, 3000, true}, {30, 3000, true}, {52, 3500, true}, {30, 3500, true},
+  {60, 4000, true}, {60, 1000, false}, {30, 4500, true},
+};
+// A low rumble, then three strong bursts.
+const PatternStep PAT_THUNDER[] = {
+  {36, 200, false}, {32, 200, false}, {36, 200, false}, {32, 200, false},
+  {36, 200, false}, {32, 200, false}, {38, 200, false}, {32, 200, false},
+  {60, 300, false}, {30, 200, false}, {60, 300, false}, {30, 200, false},
+  {60, 700, false}, {30, 1500, true},
+};
+// Quick flickers: soft first, then strong.
+const PatternStep PAT_FLUTTER[] = {
+  {45, 110, false}, {35, 110, false}, {45, 110, false}, {35, 110, false},
+  {45, 110, false}, {35, 110, false}, {45, 110, false}, {35, 110, false},
+  {60, 110, false}, {42, 110, false}, {60, 110, false}, {42, 110, false},
+  {60, 110, false}, {42, 110, false}, {60, 110, false}, {42, 110, false},
+  {30, 1200, true},
 };
 
 struct Pattern {
@@ -116,9 +150,13 @@ const Pattern PATTERNS[] = {
   PATTERN("Pulse", PAT_PULSE),
   PATTERN("Wave", PAT_WAVE),
   PATTERN("Heartbeat", PAT_HEARTBEAT),
-  PATTERN("Stairs", PAT_STAIRS),
   PATTERN("Tease", PAT_TEASE),
-  PATTERN("Ripple", PAT_RIPPLE),
+  PATTERN("Edge", PAT_EDGE),
+  PATTERN("Crescendo", PAT_CRESCENDO),
+  PATTERN("Rollercoaster", PAT_ROLLERCOASTER),
+  PATTERN("Tidal", PAT_TIDAL),
+  PATTERN("Thunder", PAT_THUNDER),
+  PATTERN("Flutter", PAT_FLUTTER),
   {"Surprise", nullptr, 0},
 };
 const int PATTERN_COUNT = sizeof(PATTERNS) / sizeof(PATTERNS[0]);
@@ -679,10 +717,21 @@ const PatternStep &patternCurrentStep() {
   return p.steps[patternStepIdx];
 }
 
+// "Surprise": wanders up and down unpredictably, mostly in small moves
+// from wherever it is now, with the occasional burst to the top.
 void patternNewRandomStep() {
-  patternRandomStep.pct = random(PATTERN_MIN_PCT, PATTERN_MAX_PCT + 1);
-  patternRandomStep.ms = random(300, 1501);
-  patternRandomStep.ramp = random(2) == 1;
+  int from = patternRandomStep.pct;
+  int pct;
+  if (random(8) == 0) {
+    pct = PATTERN_MAX_PCT;                          // sudden burst
+    patternRandomStep.ms = random(300, 901);
+    patternRandomStep.ramp = false;
+  } else {
+    pct = from + random(-12, 13);                   // drift from current level
+    patternRandomStep.ms = random(400, 2501);
+    patternRandomStep.ramp = random(3) != 0;        // mostly smooth glides
+  }
+  patternRandomStep.pct = constrain(pct, PATTERN_MIN_PCT, PATTERN_MAX_PCT);
 }
 
 void patternStart(int id, int dir) {
