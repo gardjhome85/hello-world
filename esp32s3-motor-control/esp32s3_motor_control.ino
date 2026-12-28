@@ -82,11 +82,17 @@ int currentDirection = 0;  // -1 = reverse, 0 = stopped, 1 = forward
 // ---------------------------------------------------------------------
 // Each pattern is a list of steps that loops until STOP, FORWARD or
 // REVERSE is pressed. Percentages mean the same as the speed slider.
-// Every level a pattern produces is clamped to PATTERN_MIN_PCT ..
-// PATTERN_MAX_PCT here on the ESP32, so no pattern can go outside
-// 30-60% even if a step below is edited wrongly.
-const int PATTERN_MIN_PCT = 30;
-const int PATTERN_MAX_PCT = 60;
+//
+// The steps below are written on a 30-60 scale. When a pattern plays,
+// that scale is mapped onto PATTERN_MIN_PCT .. PATTERN_MAX_PCT, so the
+// shape of every pattern stays the same while the range changes: with
+// 30..50, a step written as 60 plays at 50% and one written as 45 plays
+// at 40%. The result is also clamped to that range, so no pattern can
+// go outside it even if a step is edited wrongly.
+const int PATTERN_MIN_PCT = 30; // lowest level any pattern plays
+const int PATTERN_MAX_PCT = 50; // highest level any pattern plays
+const int PATTERN_DESIGN_MIN = 30; // scale the steps below are written in
+const int PATTERN_DESIGN_MAX = 60;
 
 struct PatternStep {
   uint8_t pct;   // target level, 30-60
@@ -175,9 +181,9 @@ const int PATTERN_COUNT = sizeof(PATTERNS) / sizeof(PATTERNS[0]);
 int patternId = -1;            // -1 = no pattern running
 int patternDir = 1;            // 1 = forward, -1 = reverse
 int patternStepIdx = 0;
-int patternFromPct = PATTERN_MIN_PCT; // level at the start of the current step
+int patternFromPct = PATTERN_DESIGN_MIN; // level at the start of the current step
 unsigned long patternStepStartMs = 0;
-PatternStep patternRandomStep = {PATTERN_MIN_PCT, 500, false};
+PatternStep patternRandomStep = {PATTERN_DESIGN_MIN, 500, false};
 
 const char INDEX_HTML[] PROGMEM = R"HTML(
 <!DOCTYPE html>
@@ -376,7 +382,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     </div>
     <button class="link-btn" id="editPresetsBtn">&#9998; Edit presets</button>
 
-    <div class="section-label">Patterns (30&ndash;60%)</div>
+    <div class="section-label">Patterns (30&ndash;50%)</div>
     <div class="patterns" id="patterns"></div>
 
     <div class="panel">
@@ -468,7 +474,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   // Vibration patterns. The pattern itself runs on the ESP32 (smooth
   // timing even if WiFi lags); the page only starts it. The list of
   // patterns comes from the ESP32, which also keeps every pattern
-  // between 30% and 60%.
+  // between 30% and 50%.
   // ---------------------------------------------------------------
   const patternsEl = document.getElementById('patterns');
   let patternButtons = [];
@@ -715,6 +721,9 @@ int pctToDuty(int pct) {
 }
 
 void patternWritePct(int pct) {
+  // Map the 30-60 design scale onto the allowed range, then clamp.
+  pct = PATTERN_MIN_PCT + ((pct - PATTERN_DESIGN_MIN) * (PATTERN_MAX_PCT - PATTERN_MIN_PCT) +
+        (PATTERN_DESIGN_MAX - PATTERN_DESIGN_MIN) / 2) / (PATTERN_DESIGN_MAX - PATTERN_DESIGN_MIN);
   pct = constrain(pct, PATTERN_MIN_PCT, PATTERN_MAX_PCT);
   int duty = pctToDuty(pct);
   if (duty == currentSpeed && currentDirection == patternDir) return;
@@ -734,7 +743,7 @@ void patternNewRandomStep() {
   int from = patternRandomStep.pct;
   int pct;
   if (random(8) == 0) {
-    pct = PATTERN_MAX_PCT;                          // sudden burst
+    pct = PATTERN_DESIGN_MAX;                       // sudden burst
     patternRandomStep.ms = random(300, 901);
     patternRandomStep.ramp = false;
   } else {
@@ -742,14 +751,14 @@ void patternNewRandomStep() {
     patternRandomStep.ms = random(400, 2501);
     patternRandomStep.ramp = random(3) != 0;        // mostly smooth glides
   }
-  patternRandomStep.pct = constrain(pct, PATTERN_MIN_PCT, PATTERN_MAX_PCT);
+  patternRandomStep.pct = constrain(pct, PATTERN_DESIGN_MIN, PATTERN_DESIGN_MAX);
 }
 
 void patternStart(int id, int dir) {
   patternId = id;
   patternDir = dir;
   patternStepIdx = 0;
-  patternFromPct = PATTERN_MIN_PCT;
+  patternFromPct = PATTERN_DESIGN_MIN;
   patternStepStartMs = millis();
   if (PATTERNS[id].steps == nullptr) patternNewRandomStep();
   const PatternStep &s = patternCurrentStep();
