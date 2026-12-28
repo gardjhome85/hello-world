@@ -77,6 +77,114 @@ WebServer server(80);
 int currentSpeed = 0;      // 0-255
 int currentDirection = 0;  // -1 = reverse, 0 = stopped, 1 = forward
 
+// ---------------------------------------------------------------------
+// Vibration patterns
+// ---------------------------------------------------------------------
+// Each pattern is a list of steps that loops until STOP, FORWARD or
+// REVERSE is pressed. Percentages mean the same as the speed slider.
+//
+// The steps below are written on a 30-60 scale. When a pattern plays,
+// that scale is mapped onto PATTERN_MIN_PCT .. PATTERN_MAX_PCT, so the
+// shape of every pattern stays the same while the range changes: with
+// 30..50, a step written as 60 plays at 50% and one written as 45 plays
+// at 40%. The result is also clamped to that range, so no pattern can
+// go outside it even if a step is edited wrongly.
+const int PATTERN_MIN_PCT = 30; // lowest level any pattern plays
+const int PATTERN_MAX_PCT = 50; // highest level any pattern plays
+const int PATTERN_DESIGN_MIN = 30; // scale the steps below are written in
+const int PATTERN_DESIGN_MAX = 60;
+
+struct PatternStep {
+  uint8_t pct;   // target level, 30-60
+  uint16_t ms;   // how long this step lasts
+  bool ramp;     // true = glide smoothly to pct over ms; false = jump and hold
+};
+
+// Tip: a DC vibration motor needs ~100 ms to change speed, so steps
+// shorter than that blur together.
+const PatternStep PAT_PULSE[] = {
+  {60, 400, false}, {30, 400, false},
+};
+const PatternStep PAT_WAVE[] = {
+  {60, 2500, true}, {30, 2500, true},
+};
+const PatternStep PAT_HEARTBEAT[] = {
+  {55, 120, false}, {30, 120, false}, {60, 140, false}, {30, 900, false},
+};
+// Slow build with a long hold near the top, then a sudden drop to low
+// and a rest before it starts building again.
+const PatternStep PAT_EDGE[] = {
+  {45, 6000, true}, {55, 6000, true}, {60, 4000, true}, {60, 3000, false},
+  {30, 4000, false},
+};
+// Low teasing holds broken up by short surges to the top.
+const PatternStep PAT_TEASE[] = {
+  {35, 3000, false}, {60, 600, true}, {35, 600, true}, {35, 2000, false},
+  {60, 400, false}, {30, 3000, true},
+};
+// Pulses that get faster and faster, a hold at the top, then a slow
+// fade back down.
+const PatternStep PAT_CRESCENDO[] = {
+  {50, 800, false}, {30, 800, false}, {52, 600, false}, {30, 600, false},
+  {55, 400, false}, {32, 400, false}, {57, 250, false}, {35, 250, false},
+  {58, 150, false}, {38, 150, false}, {60, 150, false}, {40, 150, false},
+  {60, 2500, false}, {30, 4000, true},
+};
+// Long slow climb, a fast plunge, then two smaller hills.
+const PatternStep PAT_ROLLERCOASTER[] = {
+  {60, 8000, true}, {30, 900, true}, {45, 1500, true}, {32, 1000, true},
+  {50, 1500, true}, {30, 1200, true},
+};
+// Waves that get bigger each time, then start small again.
+const PatternStep PAT_TIDAL[] = {
+  {45, 3000, true}, {30, 3000, true}, {52, 3500, true}, {30, 3500, true},
+  {60, 4000, true}, {60, 1000, false}, {30, 4500, true},
+};
+// A low rumble, then three strong bursts.
+const PatternStep PAT_THUNDER[] = {
+  {36, 200, false}, {32, 200, false}, {36, 200, false}, {32, 200, false},
+  {36, 200, false}, {32, 200, false}, {38, 200, false}, {32, 200, false},
+  {60, 300, false}, {30, 200, false}, {60, 300, false}, {30, 200, false},
+  {60, 700, false}, {30, 1500, true},
+};
+// Quick flickers: soft first, then strong.
+const PatternStep PAT_FLUTTER[] = {
+  {45, 110, false}, {35, 110, false}, {45, 110, false}, {35, 110, false},
+  {45, 110, false}, {35, 110, false}, {45, 110, false}, {35, 110, false},
+  {60, 110, false}, {42, 110, false}, {60, 110, false}, {42, 110, false},
+  {60, 110, false}, {42, 110, false}, {60, 110, false}, {42, 110, false},
+  {30, 1200, true},
+};
+
+struct Pattern {
+  const char *name;
+  const PatternStep *steps; // nullptr = "Surprise": random steps
+  uint8_t count;
+};
+
+#define PATTERN(name, arr) {name, arr, sizeof(arr) / sizeof(arr[0])}
+const Pattern PATTERNS[] = {
+  PATTERN("Pulse", PAT_PULSE),
+  PATTERN("Wave", PAT_WAVE),
+  PATTERN("Heartbeat", PAT_HEARTBEAT),
+  PATTERN("Tease", PAT_TEASE),
+  PATTERN("Edge", PAT_EDGE),
+  PATTERN("Crescendo", PAT_CRESCENDO),
+  PATTERN("Rollercoaster", PAT_ROLLERCOASTER),
+  PATTERN("Tidal", PAT_TIDAL),
+  PATTERN("Thunder", PAT_THUNDER),
+  PATTERN("Flutter", PAT_FLUTTER),
+  {"Surprise", nullptr, 0},
+};
+const int PATTERN_COUNT = sizeof(PATTERNS) / sizeof(PATTERNS[0]);
+
+int patternId = -1;            // -1 = no pattern running
+int patternDir = 1;            // 1 = forward, -1 = reverse
+int patternStepIdx = 0;
+int patternFromPct = PATTERN_DESIGN_MIN; // level at the start of the current step
+unsigned long patternStepStartMs = 0;
+PatternStep patternRandomStep = {PATTERN_DESIGN_MIN, 500, false};
+
 const char INDEX_HTML[] PROGMEM = R"HTML(
 <!DOCTYPE html>
 <html lang="en">
@@ -106,20 +214,18 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     justify-content: center;
     padding: 24px 16px calc(24px + env(safe-area-inset-bottom, 0px));
   }
+  /* No card: the controls sit straight on the background so the
+     background image shows through everywhere. */
   .card {
     width: 100%;
     max-width: 400px;
     display: flex;
     flex-direction: column;
     align-items: center;
-    background: rgba(18, 20, 24, 0.62);
-    backdrop-filter: blur(0px) saturate(0%);
-    -webkit-backdrop-filter: blur(0px) saturate(0%);
-    border: 0px solid rgba(255, 255, 255, 0.08);
-    border-radius: 20px;
+    background: transparent;
     padding: 24px 20px;
-    box-shadow: 0 2px 30px rgba(0, 0, 0, 0.35);
     color: var(--fg);
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.85);
   }
   h1 { font-size: 1.1rem; font-weight: 600; color: var(--muted); margin: 0 0 24px; letter-spacing: .02em; }
   #status {
@@ -174,9 +280,29 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     padding: 14px 6px;
     font-size: .95rem;
     border-radius: 12px;
-    background: #2a2e37;
+    background: rgba(42, 46, 55, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.18);
     color: var(--fg);
+    text-shadow: inherit;
   }
+  .patterns {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 10px;
+    width: 100%;
+    margin-bottom: 28px;
+  }
+  .pattern {
+    padding: 14px 6px;
+    font-size: .95rem;
+    border-radius: 12px;
+    background: rgba(42, 46, 55, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.18);
+    color: var(--fg);
+    text-shadow: inherit;
+  }
+  .pattern.active { box-shadow: 0 0 0 3px #ffffffaa inset; background: rgba(219, 39, 119, 0.55); }
+  .section-label { width: 100%; text-align: center; color: var(--muted); font-size: .9rem; margin: 0 0 10px; }
   .presets.editing .preset { outline: 2px dashed var(--muted); outline-offset: 2px; }
   .link-btn {
     background: none;
@@ -192,7 +318,6 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     width: 100%;
     text-align: center;
     padding-top: 16px;
-    border-top: 1px solid #ffffff1a;
   }
   .panel label { display: block; margin-bottom: 10px; color: var(--muted); font-size: .9rem; }
   .swatches { display: flex; justify-content: center; gap: 10px; margin-bottom: 14px; }
@@ -226,7 +351,8 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     font-size: .85rem;
     font-weight: 500;
     border-radius: 10px;
-    background: #2a2e37;
+    background: rgba(42, 46, 55, 0.45);
+    border: 1px solid rgba(255, 255, 255, 0.18);
     color: var(--fg);
     cursor: pointer;
   }
@@ -256,6 +382,9 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     </div>
     <button class="link-btn" id="editPresetsBtn">&#9998; Edit presets</button>
 
+    <div class="section-label">Patterns (30&ndash;50%)</div>
+    <div class="patterns" id="patterns"></div>
+
     <div class="panel">
       <label>Background</label>
       <div class="swatches" id="swatches">
@@ -275,6 +404,13 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   const speedVal = document.getElementById('speedVal');
   let heartbeat = null;
   let activeDir = null; // 'fwd' | 'rev' | null
+  let activePattern = null; // { id, name } while a pattern runs, else null
+
+  function currentStatusText() {
+    if (activePattern) return 'pattern: ' + activePattern.name;
+    if (activeDir) return (activeDir === 'fwd' ? 'forward' : 'reverse') + ' @ ' + speedInput.value + '%';
+    return 'stopped';
+  }
 
   speedInput.addEventListener('input', () => {
     speedVal.textContent = speedInput.value;
@@ -289,9 +425,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
       await fetch(path, { cache: 'no-store' });
       if (statusEl.classList.contains('warn')) {
         statusEl.classList.remove('warn');
-        statusEl.textContent = activeDir
-          ? (activeDir === 'fwd' ? 'forward' : 'reverse') + ' @ ' + speedInput.value + '%'
-          : 'stopped';
+        statusEl.textContent = currentStatusText();
       }
     } catch (e) {
       statusEl.textContent = 'connection lost';
@@ -313,6 +447,7 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   // running (no need to hold the button down) until STOP is pressed or you
   // switch to the other direction.
   function startDirection(dir, btn) {
+    clearActivePattern(); // the ESP32 also cancels any running pattern
     activeDir = dir;
     setActiveButton(btn);
     const path = dir === 'fwd' ? '/forward' : '/reverse';
@@ -327,12 +462,51 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
   }
 
   function stopDirection() {
+    clearActivePattern();
     setActiveButton(null);
     activeDir = null;
     clearInterval(heartbeat);
     statusEl.textContent = 'stopped';
     send('/stop');
   }
+
+  // ---------------------------------------------------------------
+  // Vibration patterns. The pattern itself runs on the ESP32 (smooth
+  // timing even if WiFi lags); the page only starts it. The list of
+  // patterns comes from the ESP32, which also keeps every pattern
+  // between 30% and 50%.
+  // ---------------------------------------------------------------
+  const patternsEl = document.getElementById('patterns');
+  let patternButtons = [];
+
+  function clearActivePattern() {
+    activePattern = null;
+    patternButtons.forEach((b) => b.classList.remove('active'));
+  }
+
+  function startPattern(p, btn) {
+    clearInterval(heartbeat); // don't let the speed slider fight the pattern
+    const dir = activeDir === 'rev' ? 'rev' : 'fwd';
+    clearActivePattern();
+    activePattern = p;
+    btn.classList.add('active');
+    statusEl.textContent = currentStatusText();
+    send('/pattern?id=' + p.id + '&dir=' + dir);
+  }
+
+  fetch('/patterns', { cache: 'no-store' })
+    .then((r) => r.json())
+    .then((list) => {
+      list.forEach((p) => {
+        const btn = document.createElement('button');
+        btn.className = 'pattern';
+        btn.textContent = p.name;
+        btn.addEventListener('click', () => startPattern(p, btn));
+        patternsEl.appendChild(btn);
+        patternButtons.push(btn);
+      });
+    })
+    .catch(() => { patternsEl.textContent = 'patterns unavailable'; });
 
   fwdBtn.addEventListener('click', () => startDirection('fwd', fwdBtn));
   revBtn.addEventListener('click', () => startDirection('rev', revBtn));
@@ -376,7 +550,9 @@ const char INDEX_HTML[] PROGMEM = R"HTML(
     speedVal.textContent = presets[i];
     // If the motor is already running, push the new speed immediately
     // instead of waiting for the next timer tick.
-    if (activeDir) {
+    // While a pattern runs the preset only moves the slider (it's used
+    // again once you press FORWARD/REVERSE), so the pattern isn't cut off.
+    if (activeDir && !activePattern) {
       const path = activeDir === 'fwd' ? '/forward' : '/reverse';
       statusEl.textContent = (activeDir === 'fwd' ? 'forward' : 'reverse') + ' @ ' + presets[i] + '%';
       send(path + '?speed=' + pct255());
@@ -540,6 +716,80 @@ void motorReverse(int speed) {
   currentSpeed = speed;
 }
 
+int pctToDuty(int pct) {
+  return (pct * 255 + 50) / 100; // same rounding as the page's slider
+}
+
+void patternWritePct(int pct) {
+  // Map the 30-60 design scale onto the allowed range, then clamp.
+  pct = PATTERN_MIN_PCT + ((pct - PATTERN_DESIGN_MIN) * (PATTERN_MAX_PCT - PATTERN_MIN_PCT) +
+        (PATTERN_DESIGN_MAX - PATTERN_DESIGN_MIN) / 2) / (PATTERN_DESIGN_MAX - PATTERN_DESIGN_MIN);
+  pct = constrain(pct, PATTERN_MIN_PCT, PATTERN_MAX_PCT);
+  int duty = pctToDuty(pct);
+  if (duty == currentSpeed && currentDirection == patternDir) return;
+  if (patternDir < 0) motorReverse(duty);
+  else motorForward(duty);
+}
+
+const PatternStep &patternCurrentStep() {
+  const Pattern &p = PATTERNS[patternId];
+  if (p.steps == nullptr) return patternRandomStep;
+  return p.steps[patternStepIdx];
+}
+
+// "Surprise": wanders up and down unpredictably, mostly in small moves
+// from wherever it is now, with the occasional burst to the top.
+void patternNewRandomStep() {
+  int from = patternRandomStep.pct;
+  int pct;
+  if (random(8) == 0) {
+    pct = PATTERN_DESIGN_MAX;                       // sudden burst
+    patternRandomStep.ms = random(300, 901);
+    patternRandomStep.ramp = false;
+  } else {
+    pct = from + random(-12, 13);                   // drift from current level
+    patternRandomStep.ms = random(400, 2501);
+    patternRandomStep.ramp = random(3) != 0;        // mostly smooth glides
+  }
+  patternRandomStep.pct = constrain(pct, PATTERN_DESIGN_MIN, PATTERN_DESIGN_MAX);
+}
+
+void patternStart(int id, int dir) {
+  patternId = id;
+  patternDir = dir;
+  patternStepIdx = 0;
+  patternFromPct = PATTERN_DESIGN_MIN;
+  patternStepStartMs = millis();
+  if (PATTERNS[id].steps == nullptr) patternNewRandomStep();
+  const PatternStep &s = patternCurrentStep();
+  patternWritePct(s.ramp ? patternFromPct : s.pct);
+}
+
+void patternCancel() {
+  patternId = -1;
+}
+
+void patternUpdate() {
+  if (patternId < 0) return;
+  unsigned long now = millis();
+  const PatternStep *s = &patternCurrentStep();
+  // Move on to the next step(s) once the current one has run its time.
+  while (s->ms > 0 && now - patternStepStartMs >= s->ms) {
+    patternStepStartMs += s->ms;
+    patternFromPct = s->pct;
+    const Pattern &p = PATTERNS[patternId];
+    if (p.steps == nullptr) patternNewRandomStep();
+    else patternStepIdx = (patternStepIdx + 1) % p.count;
+    s = &patternCurrentStep();
+  }
+  int pct = s->pct;
+  if (s->ramp && s->ms > 0) {
+    unsigned long elapsed = now - patternStepStartMs;
+    pct = patternFromPct + (int)((long)(s->pct - patternFromPct) * (long)elapsed / (long)s->ms);
+  }
+  patternWritePct(pct);
+}
+
 // ---------------------------------------------------------------------
 // Web server handlers
 // ---------------------------------------------------------------------
@@ -549,6 +799,7 @@ void handleRoot() {
 }
 
 void handleForward() {
+  patternCancel();
   int speed = currentSpeed;
   if (server.hasArg("speed")) speed = server.arg("speed").toInt();
   motorForward(speed);
@@ -556,6 +807,7 @@ void handleForward() {
 }
 
 void handleReverse() {
+  patternCancel();
   int speed = currentSpeed;
   if (server.hasArg("speed")) speed = server.arg("speed").toInt();
   motorReverse(speed);
@@ -563,7 +815,31 @@ void handleReverse() {
 }
 
 void handleStop() {
+  patternCancel();
   motorStop();
+  server.send(200, "text/plain", "OK");
+}
+
+// GET /patterns -> [{"id":0,"name":"Pulse"}, ...]
+void handlePatterns() {
+  String json = "[";
+  for (int i = 0; i < PATTERN_COUNT; i++) {
+    if (i) json += ",";
+    json += "{\"id\":" + String(i) + ",\"name\":\"" + PATTERNS[i].name + "\"}";
+  }
+  json += "]";
+  server.send(200, "application/json", json);
+}
+
+// GET /pattern?id=N[&dir=rev] -> start pattern N (forward unless dir=rev)
+void handlePattern() {
+  int id = server.hasArg("id") ? server.arg("id").toInt() : -1;
+  if (id < 0 || id >= PATTERN_COUNT) {
+    server.send(400, "text/plain", "bad pattern id");
+    return;
+  }
+  int dir = (server.hasArg("dir") && server.arg("dir") == "rev") ? -1 : 1;
+  patternStart(id, dir);
   server.send(200, "text/plain", "OK");
 }
 
@@ -618,6 +894,7 @@ void startWiFi() {
 
 void setup() {
   Serial.begin(115200);
+  randomSeed(esp_random());
   driverInit();
 
   startWiFi();
@@ -626,10 +903,13 @@ void setup() {
   server.on("/forward", handleForward);
   server.on("/reverse", handleReverse);
   server.on("/stop", handleStop);
+  server.on("/patterns", handlePatterns);
+  server.on("/pattern", handlePattern);
   server.onNotFound(handleNotFound);
   server.begin();
 }
 
 void loop() {
   server.handleClient();
+  patternUpdate();
 }
